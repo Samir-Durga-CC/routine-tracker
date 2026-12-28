@@ -6,7 +6,7 @@ A phone app (PWA) with no server, no login and no cost. Your data stays on your 
 - Tick routines each day. The time you ticked is saved.
 - 🔥 streaks, total days, 14-day chart, 30-day grid, and week-on-week trend.
 - Counter type (e.g. Mala: 1 round) with − / +.
-- Bonus: "Dream lost whole day" earns **+1 Dream point for every 3 days** ticked (any routine can have this — set "Bonus every N days").
+- Goal circle: "Dream lost whole day" gains **+1% for every 3 days** ticked, reaching 100% at 300 days (any routine can have this).
 - Use ‹ on Today to fill in a day you missed.
 
 **EMI**
@@ -14,6 +14,9 @@ A phone app (PWA) with no server, no login and no cost. Your data stays on your 
 - Shows next due date, days left, EMIs paid / left, amount left, end month, total EMI.
 - Banner (and a phone notification, if allowed) when an EMI is due within 3 days.
 - **📅 Add reminders** saves every EMI date to your phone calendar with an alert one day before — this works even when the app is closed.
+
+**Notes**
+- Create as many notes as you like: text or checklist, colours, pin to top, search. Saved as you type.
 
 **Backup:** More → Export backup (do it now and then; clearing the browser clears the data).
 

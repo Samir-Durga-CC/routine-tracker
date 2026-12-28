@@ -23,24 +23,26 @@ const money = n => '₹' + Math.round(n).toLocaleString('en-IN');
 
 /* ---------- state ---------- */
 function seed() {
-  const h = (name, group, extra = {}) => ({ id: uid(), name, group, type: 'check', target: 1, unit: '', bonusEvery: 0, bonusLabel: '', created: todayStr(), ...extra });
+  const h = (name, group, extra = {}) => ({ id: uid(), name, group, type: 'check', target: 1, unit: '', bonusEvery: 0, created: todayStr(), ...extra });
   return {
     habits: [
       h('Wake up at 5 AM', 'Morning'),
       h('Squats × 20', 'Fitness'),
       h('Push-ups × 20', 'Fitness'),
       h('Plank 1 min', 'Fitness'),
-      h('Dream lost whole day', 'Mind', { bonusEvery: 3, bonusLabel: 'Dream points' }),
+      h('Dream lost whole day', 'Mind', { bonusEvery: 3 }),
       h('Mala', 'Mind', { type: 'count', target: 1, unit: 'round' }),
     ],
     logs: {},   // { 'YYYY-MM-DD': { habitId: { n: count, at: 'HH:MM' } } }
     loans: [],  // { id, name, amount, dueDay, start:'YYYY-MM', months, paid:{'YYYY-MM':'YYYY-MM-DD'} }
+    notes: [],
     notified: '',
   };
 }
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { S = seed(); }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* storage blocked: works for this visit only */ } };
+S.notes ??= []; // data saved before notes existed
 save();
 
 /* ---------- habit maths ---------- */
@@ -58,6 +60,9 @@ function streaks(h) {
   while (isDone(h, d)) { cur++; d = addDays(d, -1); }
   return { cur, best, total: days.length };
 }
+
+// Goal circle: +1% for every N days done, up to 100%.
+const goalPct = (h, total) => Math.min(100, Math.floor(total / h.bonusEvery));
 
 function setCount(h, date, n) {
   S.logs[date] ??= {};
@@ -97,15 +102,15 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x === b));
   render(); scrollTo(0, 0);
 });
-$('#addBtn').onclick = () => tab === 'emi' ? loanForm() : habitForm();
+$('#addBtn').onclick = () => tab === 'emi' ? loanForm() : tab === 'notes' ? openNote() : habitForm();
 
 function render() {
-  const titles = { today: 'Today', progress: 'Progress', emi: 'EMI Tracker', settings: 'More' };
+  const titles = { today: 'Today', progress: 'Progress', emi: 'EMI Tracker', notes: 'Notes', settings: 'More' };
   $('#title').textContent = titles[tab];
-  $('#addBtn').hidden = !(tab === 'today' || tab === 'emi');
+  $('#addBtn').hidden = !['today', 'emi', 'notes'].includes(tab);
   $('#subtitle').textContent = tab === 'today' ? fmtDate(todayStr(), { weekday: 'long', day: 'numeric', month: 'long' })
     : tab === 'emi' ? `${S.loans.length} loan${S.loans.length === 1 ? '' : 's'}` : '';
-  ({ today: renderToday, progress: renderProgress, emi: renderEmi, settings: renderSettings })[tab]();
+  ({ today: renderToday, progress: renderProgress, emi: renderEmi, notes: renderNotes, settings: renderSettings })[tab]();
 }
 
 /* ---------- TODAY ---------- */
@@ -134,7 +139,8 @@ function renderToday() {
     html += `<div class="section-label">${esc(g)}</div><div class="card">`;
     for (const h of habits.filter(h => (h.group || 'Routine') === g)) {
       const e = entry(viewDate, h.id), done = isDone(h, viewDate), st = streaks(h);
-      const bonus = h.bonusEvery > 0 ? `<span class="pill gold">★ ${Math.floor(st.total / h.bonusEvery)} ${esc(h.bonusLabel || 'points')} · ${st.total % h.bonusEvery}/${h.bonusEvery}</span>` : '';
+      const pct = h.bonusEvery > 0 ? goalPct(h, st.total) : 0;
+      const goal = h.bonusEvery > 0 ? `<div class="ring sm" style="--p:${pct}" role="img" aria-label="${pct}% of goal"><b>${pct}%</b></div>` : '';
       const ctrl = h.type === 'count'
         ? `<div class="stepper"><button data-dec="${h.id}" aria-label="Less">−</button><b class="${done ? 'on' : ''}">${e?.n || 0}/${h.target}</b><button data-inc="${h.id}" aria-label="More">+</button></div>`
         : '';
@@ -142,8 +148,8 @@ function renderToday() {
         <button class="check ${done ? 'on' : ''}" data-toggle="${h.id}" aria-label="Mark ${esc(h.name)}">${done ? '✓' : ''}</button>
         <div class="info" data-edit="${h.id}">
           <div class="name">${esc(h.name)}${h.type === 'count' ? ` <span class="muted small">(${h.target} ${esc(h.unit || '')})</span>` : ''}</div>
-          <div class="meta">${e ? `<span>⏱ ${e.at}</span>` : ''}${st.cur ? `<span>🔥 ${st.cur} day${st.cur > 1 ? 's' : ''}</span>` : ''}<span>${st.total} total</span>${bonus}</div>
-        </div>${ctrl}</div>`;
+          <div class="meta">${e ? `<span>⏱ ${e.at}</span>` : ''}${st.cur ? `<span>🔥 ${st.cur} day${st.cur > 1 ? 's' : ''}</span>` : ''}<span>${st.total} total</span></div>
+        </div>${ctrl}${goal}</div>`;
     }
     html += `<button class="add-row" data-addgroup="${esc(g)}">+ Add to ${esc(g)}</button></div>`;
   }
@@ -157,7 +163,7 @@ function renderToday() {
     const h = find(b.dataset.toggle), before = streaks(h).total;
     setCount(h, viewDate, isDone(h, viewDate) ? 0 : (h.target || 1));
     const after = streaks(h).total;
-    if (h.bonusEvery && after > before && after % h.bonusEvery === 0) toast(`★ +1 ${h.bonusLabel || 'point'}!`);
+    if (h.bonusEvery && after > before && goalPct(h, after) > goalPct(h, before)) toast(`${h.name}: ${goalPct(h, after)}%`);
     else if (after > before) { const c = streaks(h).cur; if (c > 1) toast(`🔥 ${c}-day streak`); }
     renderToday();
   });
@@ -191,8 +197,8 @@ function renderProgress() {
       <div class="stats"><div class="stat"><b>🔥 ${st.cur}</b><span>streak</span></div><div class="stat"><b>${st.total}</b><span>days done</span></div><div class="stat"><b>${Math.round(days30.filter(d => isDone(h, d)).length / 30 * 100)}%</b><span>30-day</span></div></div>
       <div class="heat">${days30.map(d => { const e = entry(d, h.id); return `<i title="${d}" class="${isDone(h, d) ? 'on' : e ? 'part' : ''}"></i>`; }).join('')}</div>`;
     if (h.bonusEvery > 0) {
-      const pts = Math.floor(st.total / h.bonusEvery), r = st.total % h.bonusEvery;
-      html += `<div class="bonus"><div class="row"><span>★ <b>${pts}</b> ${esc(h.bonusLabel || 'points')}</span><span class="muted">${r}/${h.bonusEvery} to next</span></div><div class="meter"><i style="width:${r / h.bonusEvery * 100}%"></i></div></div>`;
+      const pct = goalPct(h, st.total), days = h.bonusEvery * 100;
+      html += `<div class="bonus row"><span>Goal: <b>${Math.min(st.total, days)}</b> of ${days} days</span><div class="ring sm" style="--p:${pct}"><b>${pct}%</b></div></div>`;
     }
     html += `</div>`;
   }
@@ -263,6 +269,99 @@ function downloadIcs(l) {
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+/* ---------- NOTES ---------- */
+// S.notes: { id, title, body, items: null | [{ t, done }], color: 0..5, pin, updated: ms }
+const NOTE_COLORS = ['', '#3f2529', '#3b3019', '#1d3b2d', '#1b3543', '#30284a'];
+const NOTE_COLOR_NAMES = ['Default', 'Red', 'Yellow', 'Green', 'Blue', 'Purple'];
+let noteQuery = '';
+const noteBg = n => NOTE_COLORS[n.color] ? `background:${NOTE_COLORS[n.color]}` : '';
+const noteText = n => n.items ? n.items.map(i => i.t).join('\n') : n.body;
+const noteEmpty = n => !n.title.trim() && !noteText(n).trim();
+
+function renderNotes() {
+  view.innerHTML = `<input id="noteSearch" class="search" type="search" placeholder="Search your notes" aria-label="Search your notes" value="${esc(noteQuery)}"><div id="noteList"></div>`;
+  $('#noteSearch').oninput = e => { noteQuery = e.target.value; renderNoteList(); };
+  renderNoteList();
+}
+
+function renderNoteList() {
+  const q = noteQuery.trim().toLowerCase();
+  const list = S.notes.filter(n => !q || `${n.title}\n${noteText(n)}`.toLowerCase().includes(q)).sort((a, b) => b.updated - a.updated);
+  const card = n => {
+    const open = n.items?.filter(i => !i.done) || [], done = n.items ? n.items.length - open.length : 0;
+    const body = n.items
+      ? open.slice(0, 8).map(i => `<span class="tick">☐ ${esc(i.t)}</span>`).join('') + (open.length > 8 ? `<span class="muted small">+ ${open.length - 8} more</span>` : '') + (done ? `<span class="muted small">✓ ${done} done</span>` : '')
+      : esc(n.body);
+    return `<button class="note" data-note="${esc(n.id)}" style="${noteBg(n)}">${n.title ? `<b>${esc(n.title)}</b>` : ''}<span class="note-body">${body}</span></button>`;
+  };
+  const block = (label, arr) => arr.length ? `${label ? `<div class="section-label">${label}</div>` : ''}<div class="notes">${arr.map(card).join('')}</div>` : '';
+  const pinned = list.filter(n => n.pin), rest = list.filter(n => !n.pin);
+  $('#noteList').innerHTML = list.length
+    ? block('Pinned', pinned) + block(pinned.length ? 'Others' : '', rest)
+    : `<div class="empty">${q ? 'No notes match your search.' : 'No notes yet.<br>Tap <b>+</b> to write one.'}</div>`;
+  $('#noteList').querySelectorAll('[data-note]').forEach(b => b.onclick = () => openNote(S.notes.find(n => n.id === b.dataset.note)));
+}
+
+const noteDlg = document.createElement('dialog');
+noteDlg.className = 'note-dlg';
+document.body.append(noteDlg);
+let note = null; // the note open in the editor
+noteDlg.onclose = () => {
+  if (note && noteEmpty(note)) { S.notes = S.notes.filter(n => n !== note); save(); }
+  note = null;
+  render();
+};
+
+function openNote(n) {
+  if (!n) { n = { id: uid(), title: '', body: '', items: null, color: 0, pin: false, updated: Date.now() }; S.notes.push(n); }
+  note = n;
+  drawNote();
+  noteDlg.showModal();
+  if (noteEmpty(n)) $('#noteBody', noteDlg).focus();
+}
+
+function drawNote() {
+  const n = note, touch = () => { n.updated = Date.now(); save(); };
+  noteDlg.style.background = NOTE_COLORS[n.color] || '';
+  noteDlg.innerHTML = `
+    <div class="note-bar"><button class="btn" id="noteDone">‹ Done</button><span></span>
+      <button class="btn" id="notePin" aria-pressed="${!!n.pin}">${n.pin ? 'Unpin' : 'Pin'}</button></div>
+    <input id="noteTitle" placeholder="Title" aria-label="Title" value="${esc(n.title)}">
+    <div class="note-main">${n.items
+      ? `<div id="noteItems">${n.items.map((it, i) => `<div class="item ${it.done ? 'done' : ''}"><button class="check ${it.done ? 'on' : ''}" data-tick="${i}" aria-label="Tick item">${it.done ? '✓' : ''}</button><input data-item="${i}" aria-label="List item" enterkeyhint="next" value="${esc(it.t)}"><button class="link" data-rm="${i}" aria-label="Remove item">✕</button></div>`).join('')}</div><button class="add-row" id="noteAdd">+ Add item</button>`
+      : `<textarea id="noteBody" placeholder="Write a note…" aria-label="Note">${esc(n.body)}</textarea>`}</div>
+    <div class="note-tools"><div class="swatches">${NOTE_COLORS.map((c, i) => `<button data-color="${i}" class="${i === (n.color || 0) ? 'on' : ''}" style="background:${c || 'var(--card)'}" aria-label="${NOTE_COLOR_NAMES[i]}"></button>`).join('')}</div>
+      <div class="row"><button class="btn" id="noteMode">${n.items ? 'Change to text' : 'Change to checklist'}</button><button class="btn danger" id="noteDel">Delete</button></div></div>`;
+
+  const on = (sel, fn) => { const el = $(sel, noteDlg); if (el) el.onclick = fn; };
+  const each = (attr, fn) => noteDlg.querySelectorAll(`[data-${attr}]`).forEach(el => fn(el, +el.dataset[attr]));
+  const addItem = at => { n.items.splice(at, 0, { t: '', done: false }); touch(); drawNote(); $(`[data-item="${at}"]`, noteDlg).focus(); };
+
+  $('#noteTitle', noteDlg).oninput = e => { n.title = e.target.value; touch(); };
+  const body = $('#noteBody', noteDlg);
+  if (body) body.oninput = () => { n.body = body.value; touch(); };
+  each('item', (el, i) => {
+    el.oninput = () => { n.items[i].t = el.value; touch(); };
+    el.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addItem(i + 1); } };
+  });
+  each('tick', (el, i) => el.onclick = () => { n.items[i].done = !n.items[i].done; touch(); drawNote(); });
+  each('rm', (el, i) => el.onclick = () => { n.items.splice(i, 1); touch(); drawNote(); });
+  each('color', (el, i) => el.onclick = () => { n.color = i; save(); drawNote(); });
+  on('#noteAdd', () => addItem(n.items.length));
+  on('#noteDone', () => noteDlg.close());
+  on('#notePin', () => { n.pin = !n.pin; save(); drawNote(); });
+  on('#noteMode', () => {
+    if (n.items) { n.body = noteText(n); n.items = null; }
+    else { const lines = n.body.split('\n').filter(t => t.trim()); n.items = (lines.length ? lines : ['']).map(t => ({ t, done: false })); n.body = ''; }
+    touch(); drawNote();
+  });
+  on('#noteDel', e => {
+    const b = e.currentTarget;
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again to delete'; return; }
+    S.notes = S.notes.filter(x => x !== n); save(); noteDlg.close(); toast('Note deleted');
+  });
+}
+
 /* ---------- SETTINGS ---------- */
 function renderSettings() {
   const perm = 'Notification' in window ? Notification.permission : 'unsupported';
@@ -291,7 +390,7 @@ function renderSettings() {
     try {
       const d = JSON.parse(await e.target.files[0].text());
       if (!Array.isArray(d.habits) || !d.logs || !Array.isArray(d.loans)) throw 0;
-      S = d; save(); toast('Backup restored'); render();
+      S = d; S.notes = Array.isArray(d.notes) ? d.notes : []; save(); toast('Backup restored'); render();
     } catch { toast('Not a valid backup file'); }
   };
 }
@@ -319,10 +418,10 @@ function habitForm(h, presetGroup) {
     <label>How to track<select name="type"><option value="check" ${h?.type !== 'count' ? 'selected' : ''}>Tick box (done / not done)</option><option value="count" ${h?.type === 'count' ? 'selected' : ''}>Counter (rounds, reps…)</option></select></label>
     <div class="two"><label>Daily target<input name="target" type="number" min="1" value="${h?.target || 1}"></label><label>Unit<input name="unit" value="${esc(h?.unit)}" placeholder="round"></label></div>
     <p class="hint">Target and unit are used by the Counter type.</p>
-    <div class="two"><label>Bonus every N days<input name="bonusEvery" type="number" min="0" value="${h?.bonusEvery || 0}"></label><label>Bonus name<input name="bonusLabel" value="${esc(h?.bonusLabel)}" placeholder="points"></label></div>
-    <p class="hint">Optional. E.g. 3 → every 3 days done earns +1 point. 0 = off.</p>`,
+    <label>Goal circle: +1% every how many days?<input name="bonusEvery" type="number" min="0" value="${h?.bonusEvery || 0}"></label>
+    <p class="hint">Optional. 3 means 100% after 300 days done. 0 = no circle.</p>`,
     fd => {
-      const data = { name: fd.name.trim(), group: fd.group.trim() || 'Routine', type: fd.type, target: Math.max(1, +fd.target || 1), unit: fd.unit.trim(), bonusEvery: Math.max(0, +fd.bonusEvery || 0), bonusLabel: fd.bonusLabel.trim() };
+      const data = { name: fd.name.trim(), group: fd.group.trim() || 'Routine', type: fd.type, target: Math.max(1, +fd.target || 1), unit: fd.unit.trim(), bonusEvery: Math.max(0, +fd.bonusEvery || 0) };
       if (!data.name) return false;
       if (data.type === 'check') data.target = 1;
       if (h) Object.assign(h, data); else S.habits.push({ id: uid(), created: viewDate < todayStr() ? viewDate : todayStr(), ...data });
