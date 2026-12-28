@@ -6,7 +6,7 @@ A phone app (PWA) with no server, no login and no cost. Your data stays on your 
 - Tick routines each day. The time you ticked is saved.
 - 🔥 streaks, total days, 14-day chart, 30-day grid, and week-on-week trend.
 - Counter type (e.g. Mala: 1 round) with − / +.
-- Goal circle: "Dream lost whole day" gains **+1% for every 3 days** ticked, reaching 100% at 300 days (any routine can have this).
+- Goal circle: "Dream lost whole day" gains **+1% for every 3 days in a row**, reaching 100% at 300 days. Missing a day drops it to 0% (any routine can have this).
 - Use ‹ on Today to fill in a day you missed.
 
 **EMI**

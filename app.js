@@ -61,8 +61,9 @@ function streaks(h) {
   return { cur, best, total: days.length };
 }
 
-// Goal circle: +1% for every N days done, up to 100%.
-const goalPct = (h, total) => Math.min(100, Math.floor(total / h.bonusEvery));
+// Goal circle: +1% for every N days in a row, up to 100%. A missed day drops it to 0%
+// (today only counts as missed once it is over).
+const goalPct = (h, streak) => Math.min(100, Math.floor(streak / h.bonusEvery));
 
 function setCount(h, date, n) {
   S.logs[date] ??= {};
@@ -139,7 +140,7 @@ function renderToday() {
     html += `<div class="section-label">${esc(g)}</div><div class="card">`;
     for (const h of habits.filter(h => (h.group || 'Routine') === g)) {
       const e = entry(viewDate, h.id), done = isDone(h, viewDate), st = streaks(h);
-      const pct = h.bonusEvery > 0 ? goalPct(h, st.total) : 0;
+      const pct = h.bonusEvery > 0 ? goalPct(h, st.cur) : 0;
       const goal = h.bonusEvery > 0 ? `<div class="ring sm" style="--p:${pct}" role="img" aria-label="${pct}% of goal"><b>${pct}%</b></div>` : '';
       const ctrl = h.type === 'count'
         ? `<div class="stepper"><button data-dec="${h.id}" aria-label="Less">−</button><b class="${done ? 'on' : ''}">${e?.n || 0}/${h.target}</b><button data-inc="${h.id}" aria-label="More">+</button></div>`
@@ -160,10 +161,11 @@ function renderToday() {
   view.querySelectorAll('[data-day]').forEach(b => b.onclick = () => { viewDate = addDays(viewDate, +b.dataset.day); renderToday(); });
   const find = id => S.habits.find(h => h.id === id);
   view.querySelectorAll('[data-toggle]').forEach(b => b.onclick = () => {
-    const h = find(b.dataset.toggle), before = streaks(h).total;
+    const h = find(b.dataset.toggle), before = streaks(h).total, pctBefore = h.bonusEvery ? goalPct(h, streaks(h).cur) : 0;
     setCount(h, viewDate, isDone(h, viewDate) ? 0 : (h.target || 1));
     const after = streaks(h).total;
-    if (h.bonusEvery && after > before && goalPct(h, after) > goalPct(h, before)) toast(`${h.name}: ${goalPct(h, after)}%`);
+    const pctAfter = h.bonusEvery ? goalPct(h, streaks(h).cur) : 0;
+    if (pctAfter > pctBefore) toast(`${h.name}: ${pctAfter}%`);
     else if (after > before) { const c = streaks(h).cur; if (c > 1) toast(`🔥 ${c}-day streak`); }
     renderToday();
   });
@@ -197,8 +199,8 @@ function renderProgress() {
       <div class="stats"><div class="stat"><b>🔥 ${st.cur}</b><span>streak</span></div><div class="stat"><b>${st.total}</b><span>days done</span></div><div class="stat"><b>${Math.round(days30.filter(d => isDone(h, d)).length / 30 * 100)}%</b><span>30-day</span></div></div>
       <div class="heat">${days30.map(d => { const e = entry(d, h.id); return `<i title="${d}" class="${isDone(h, d) ? 'on' : e ? 'part' : ''}"></i>`; }).join('')}</div>`;
     if (h.bonusEvery > 0) {
-      const pct = goalPct(h, st.total), days = h.bonusEvery * 100;
-      html += `<div class="bonus row"><span>Goal: <b>${Math.min(st.total, days)}</b> of ${days} days</span><div class="ring sm" style="--p:${pct}"><b>${pct}%</b></div></div>`;
+      const pct = goalPct(h, st.cur), days = h.bonusEvery * 100;
+      html += `<div class="bonus row"><span>Goal: <b>${Math.min(st.cur, days)}</b> of ${days} days in a row</span><div class="ring sm" style="--p:${pct}"><b>${pct}%</b></div></div>`;
     }
     html += `</div>`;
   }
@@ -419,7 +421,7 @@ function habitForm(h, presetGroup) {
     <div class="two"><label>Daily target<input name="target" type="number" min="1" value="${h?.target || 1}"></label><label>Unit<input name="unit" value="${esc(h?.unit)}" placeholder="round"></label></div>
     <p class="hint">Target and unit are used by the Counter type.</p>
     <label>Goal circle: +1% every how many days?<input name="bonusEvery" type="number" min="0" value="${h?.bonusEvery || 0}"></label>
-    <p class="hint">Optional. 3 means 100% after 300 days done. 0 = no circle.</p>`,
+    <p class="hint">Optional. 3 means 100% after 300 days in a row. Missing a day drops it to 0%. 0 = no circle.</p>`,
     fd => {
       const data = { name: fd.name.trim(), group: fd.group.trim() || 'Routine', type: fd.type, target: Math.max(1, +fd.target || 1), unit: fd.unit.trim(), bonusEvery: Math.max(0, +fd.bonusEvery || 0) };
       if (!data.name) return false;
